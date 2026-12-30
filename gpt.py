@@ -143,10 +143,12 @@ class Block(nn.Module):
         head_size = n_embd // n_head
         self.sa = MultiHeadAttention(n_head, head_size)
         self.ffn = FeedForwardNetwork(n_embd)
+        self.ln1 = nn.LayerNorm(n_embd)
+        self.ln2 = nn.LayerNorm(n_embd)
 
     def forward(self, x):
-        x = x + self.sa(x)
-        x = x + self.ffn(x)
+        x = x + self.sa(self.ln1(x))
+        x = x + self.ffn(self.ln2(x))
         return x
 
 class GPTLanguageModel(nn.Module):
@@ -160,6 +162,7 @@ class GPTLanguageModel(nn.Module):
             Block(n_embd, 4),
             Block(n_embd, 4),
             Block(n_embd, 4),
+            nn.LayerNorm(n_embd)
         )
         self.lm_head = nn.Linear(n_embd, vocab_size) # language modeling head
 
