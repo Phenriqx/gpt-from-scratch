@@ -76,7 +76,7 @@ def estimate_loss():
 """
 
 class Head(nn.Module):
-    """ one head of self-attention"""
+    """ one head of self-attention """
 
     def __init__(self, head_size):
         super().__init__()
@@ -100,6 +100,49 @@ class Head(nn.Module):
         out = wei @ v # (B, T, C)
         return out
 
+class MultiHeadAttention(nn.Module):
+    """ multiple heads of self-attention in parallel """
+
+    def __init__(self, num_heads, head_size):
+        super().__init__()
+
+        self.heads = nn.ModuleList([Head(head_size) for _ in range(num_heads)])
+
+    def forward(self, x):
+        return torch.cat([h(x) for h in self.heads], dim=-1)
+
+"""
+    We can think of the self-attention as the communication between the tokens.
+    Once they've gathered information, they "think" on that data individually, so this happens on the token-level.
+"""
+class FeedForwardNetwork(nn.Module):
+    """ linear layer followed by a non-linearity """
+
+    def __init__(self, n_embd):
+        super().__init__()
+
+        self.net = nn.Sequential(
+            nn.Linear(n_embd, n_embd),
+            nn.ReLU(),
+        )
+
+    def forward(self, x):
+        return self.net(x)
+
+class Block(nn.Module):
+    """ Transformer block: communication (Self-attention) followed by computation (Feed Forward Network)"""
+
+    def __init__(self, n_embd, n_head):
+        super().__init__()
+        head_size = n_embd // n_head
+        self.sa = MultiHeadAttention(n_head, head_size)
+        self.ffn = FeedForwardNetwork(n_embd)
+
+    def forward(self, x):
+        x = self.sa(x)
+        x = self.ffn(x)
+        return x
+
 class GPTLanguageModel(nn.Module):
 
     def __init__(self):
@@ -107,7 +150,11 @@ class GPTLanguageModel(nn.Module):
         # each token directly reads off the logits for the next token from a lookup table
         self.token_embedding_table = nn.Embedding(vocab_size, n_embd) # 65 x 32 -> gives us token embeddings
         self.position_embedding_table = nn.Embedding(block_size, n_embd) # positional info (8, 32)
-        self.sa_head = Head(n_embd) # self attention head
+        self.blocks = nn.Sequential(
+            Block(n_embd, 4),
+            Block(n_embd, 4),
+            Block(n_embd, 4),
+        )
         self.lm_head = nn.Linear(n_embd, vocab_size) # language modeling head
 
     def forward(self, idx, targets=None):
@@ -117,7 +164,8 @@ class GPTLanguageModel(nn.Module):
         tok_emb = self.token_embedding_table(idx) # every ID gets replace with a 32-Dimensional vector -> (32, 8, 32)
         pos_emb = self.position_embedding_table(torch.arange(T, device=device))
         x = tok_emb + pos_emb
-        x = self.sa_head(x)
+        # self-attention -> feed forward network
+        x = self.blocks(x)
         logits = self.lm_head(x) # (B, T, vocab_size)
 
         if targets is None:
