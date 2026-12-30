@@ -81,9 +81,11 @@ class Head(nn.Module):
     def __init__(self, head_size):
         super().__init__()
 
-        self.key = nn.Linear(n_embd, head_size, bias=False)
-        self.query = nn.Linear(n_embd, head_size, bias=False)
-        self.value = nn.Linear(n_embd, head_size, bias=False)
+        # Learnable parameters
+        self.key = nn.Linear(n_embd, head_size, bias=True)
+        self.query = nn.Linear(n_embd, head_size, bias=True)
+        self.value = nn.Linear(n_embd, head_size, bias=True)
+        # Non-learnable parameter
         self.register_buffer('tril', torch.tril(torch.ones(block_size, block_size)))
 
     def forward(self, x):
@@ -92,7 +94,7 @@ class Head(nn.Module):
         q = self.query(x) # (B, T, C)
 
         # compute attention scores
-        wei = q @ k.transpose(-2, -1) * C ** -0.5 # (B, T, T)
+        wei = q @ k.transpose(-2, -1) * k.size(-1) ** -0.5 # (B, T, T)
         wei = wei.masked_fill(self.tril[:T, :T] == 0, float('-inf'))
         wei = F.softmax(wei, dim=-1)
 
@@ -107,9 +109,12 @@ class MultiHeadAttention(nn.Module):
         super().__init__()
 
         self.heads = nn.ModuleList([Head(head_size) for _ in range(num_heads)])
+        self.proj = nn.Linear(n_embd, n_embd)
 
     def forward(self, x):
-        return torch.cat([h(x) for h in self.heads], dim=-1)
+        out = torch.cat([h(x) for h in self.heads], dim=-1)
+        out = self.proj(out)
+        return out
 
 """
     We can think of the self-attention as the communication between the tokens.
@@ -122,8 +127,9 @@ class FeedForwardNetwork(nn.Module):
         super().__init__()
 
         self.net = nn.Sequential(
-            nn.Linear(n_embd, n_embd),
+            nn.Linear(n_embd, n_embd * 4),
             nn.ReLU(),
+            nn.Linear(4 * n_embd, n_embd)
         )
 
     def forward(self, x):
@@ -139,8 +145,8 @@ class Block(nn.Module):
         self.ffn = FeedForwardNetwork(n_embd)
 
     def forward(self, x):
-        x = self.sa(x)
-        x = self.ffn(x)
+        x = x + self.sa(x)
+        x = x + self.ffn(x)
         return x
 
 class GPTLanguageModel(nn.Module):
