@@ -3,14 +3,14 @@ import torch.nn as nn
 from torch.nn import functional as F
 
 # hyperparameters
-batch_size = 64 # how many independent sequences will we process in parallel?
-block_size = 128 # what is the maximum context length for predictions?
+batch_size = 32 # how many independent sequences will we process in parallel?
+block_size = 64 # what is the maximum context length for predictions?
 max_iters = 5000
 eval_interval = 500
 learning_rate = 3e-4
 device = 'cuda' if torch.cuda.is_available() else 'cpu'
 eval_iters = 200
-n_embd = 128 # number of embedding dimensions
+n_embd = 64 # number of embedding dimensions
 n_layer = 4
 n_head = 4
 dropout = 0.2
@@ -120,7 +120,7 @@ class MultiHeadAttention(nn.Module):
 
     def forward(self, x):
         out = torch.cat([h(x) for h in self.heads], dim=-1)
-        out = self.dropout(self.proj(x))
+        out = self.dropout(self.proj(out))
         return out
 
 """
@@ -179,6 +179,7 @@ class GPTLanguageModel(nn.Module):
         x = tok_emb + pos_emb
         # self-attention -> feed forward network
         x = self.blocks(x)
+        x = self.f_ln(x)
         logits = self.lm_head(x) # (B, T, vocab_size)
 
         if targets is None:
